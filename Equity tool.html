@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Transportation Equity Impact Explorer — Prototype</title>
+
+<!-- Leaflet CDN -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    background: #f4f6f8;
+    margin: 0;
+    padding: 0;
+  }
+  header {
+    background: #1e3a8a;
+    color: white;
+    padding: 20px 30px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+  }
+  header p {
+    margin: 5px 0 0 0;
+    opacity: 0.85;
+  }
+
+  .container {
+    padding: 20px 30px;
+  }
+
+  .filters {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 25px;
+    background: white;
+    padding: 15px;
+    border-radius: 10px;
+  }
+  .filters label {
+    font-weight: bold;
+  }
+  .filters select {
+    padding: 5px;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 25px;
+  }
+
+  .card {
+    background: white;
+    border-radius: 10px;
+    padding: 15px 20px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+  }
+
+  .card h2 {
+    margin-top: 0;
+    font-size: 20px;
+    color: #1e3a8a;
+  }
+
+  #map {
+    width: 100%;
+    height: 250px;
+    border-radius: 8px;
+    margin-top: 10px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 14px;
+  }
+  th, td {
+    border-bottom: 1px solid #ddd;
+    padding: 8px;
+  }
+  th {
+    background: #eff6ff;
+    text-align: left;
+  }
+
+  .benefit {
+    color: #065f46;
+    font-weight: bold;
+  }
+  .burden {
+    color: #b91c1c;
+    font-weight: bold;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Transportation Equity Impact Explorer</h1>
+  <p>Prototype mockup demonstrating an enhanced SEI-based tool with interactive mapping.</p>
+</header>
+
+<div class="container">
+
+  <!-- Filters -->
+  <div class="filters">
+    <div>
+      <label>Project:</label><br />
+      <select id="projectSelect">
+        <option value="I205">I-205 Safety & Access Project</option>
+        <option value="OR99E">OR-99E Corridor Improvements</option>
+        <option value="US97">US-97 Rural Mobility Project</option>
+      </select>
+    </div>
+
+    <div>
+      <label>Scenario:</label><br />
+      <select id="scenarioSelect">
+        <option value="Build">Build</option>
+        <option value="NoBuild">No-Build</option>
+        <option value="AltA">Alternative A</option>
+        <option value="AltB">Alternative B</option>
+      </select>
+    </div>
+
+    <div>
+      <label>Focus Population:</label><br />
+      <select id="focusSelect">
+        <option value="All">All underserved</option>
+        <option value="LowIncome">Low-income households</option>
+        <option value="Disabilities">People with disabilities</option>
+      </select>
+    </div>
+
+    <div>
+      <label>Mode:</label><br />
+      <select id="modeSelect">
+        <option value="AllModes">All modes</option>
+        <option value="Pedestrian">Pedestrian</option>
+        <option value="Bicycle">Bicycle</option>
+        <option value="Transit">Transit</option>
+        <option value="AutoFreight">Auto / Freight</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Grid -->
+  <div class="grid">
+
+    <!-- LEFT COLUMN -->
+    <div>
+
+      <!-- Interactive Map -->
+      <div class="card">
+        <h2>Interactive Map: SEI, EJI & Project Influence Area</h2>
+        <p>Prototype map showing spatial layers.</p>
+        <div id="map"></div>
+      </div>
+
+      <!-- Equity Conditions -->
+      <div class="card">
+        <h2>Equity Conditions in Project Area</h2>
+        <table id="equityTable">
+          <tr>
+            <th>Block group</th>
+            <th>SEI score</th>
+            <th>EJI score</th>
+            <th>Underserved</th>
+            <th>Overlaps project</th>
+          </tr>
+        </table>
+      </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN -->
+    <div>
+
+      <!-- Who Lives vs Who Uses -->
+      <div class="card">
+        <h2>Who Lives Nearby vs. Who Uses the Facility</h2>
+        <table id="whoTable">
+          <tr>
+            <th>Zone</th>
+            <th>Residents: underserved (%)</th>
+            <th>Users: underserved (%)</th>
+            <th>Residents: low-income (%)</th>
+            <th>Users: low-income (%)</th>
+          </tr>
+        </table>
+      </div>
+
+      <!-- Benefits vs Burdens -->
+      <div class="card">
+        <h2>Benefits and Burdens Summary</h2>
+        <div id="benefitsDiv"></div>
+      </div>
+
+      <!-- Scenario Comparison -->
+      <div class="card">
+        <h2>Scenario Comparison: Baseline vs. Project</h2>
+        <table id="scenarioTable">
+          <tr>
+            <th>Metric</th>
+            <th>Baseline</th>
+            <th>Project</th>
+            <th>Change</th>
+          </tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<script>
+/* --------------------------------------------
+   1. MAP SETUP
+--------------------------------------------- */
+const map = L.map('map').setView([45.52, -122.67], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+const projectLines = {
+  I205: [[45.57,-122.68],[45.52,-122.67],[45.48,-122.66]],
+  OR99E: [[45.52,-122.65],[45.50,-122.64],[45.48,-122.63]],
+  US97: [[44.06,-121.32],[44.03,-121.30],[44.00,-121.28]]
+};
+
+let projectLine = L.polyline(projectLines["I205"], {color:"#16a34a", weight:5}).addTo(map);
+
+function updateMap() {
+  let p = document.getElementById("projectSelect").value;
+  projectLine.setLatLngs(projectLines[p]);
+
+  if (p === "US97") map.setView([44.03,-121.30],10);
+  else map.setView([45.52,-122.67],11);
+}
+
+/* --------------------------------------------
+   2. RANDOM GENERATOR (for placeholders)
+--------------------------------------------- */
+function rand(min, max) {
+  return Math.round(Math.random() * (max - min) + min);
+}
+
+/* --------------------------------------------
+   3. EQUITY TABLE BY PROJECT
+--------------------------------------------- */
+function updateEquityTable() {
+  const p = document.getElementById("projectSelect").value;
+  const table = document.getElementById("equityTable");
+
+  table.innerHTML = `
+    <tr>
+      <th>Block group</th><th>SEI score</th><th>EJI score</th><th>Underserved</th><th>Overlaps project</th>
+    </tr>
+  `;
+
+  for (let i=1; i<=3; i++) {
+    table.innerHTML += `
+      <tr>
+        <td>${p}-BG${i}</td>
+        <td>${(Math.random()*1).toFixed(2)}</td>
+        <td>${(Math.random()*1).toFixed(2)}</td>
+        <td>${rand(0,1)===1?"Yes":"No"}</td>
+        <td>${["Yes","No","Partial"][rand(0,2)]}</td>
+      </tr>
+    `;
+  }
+}
+
+/* --------------------------------------------
+   4. WHO LIVES VS WHO USES
+--------------------------------------------- */
+function updateWhoTable() {
+  const f = document.getElementById("focusSelect").value;
+  const table = document.getElementById("whoTable");
+
+  table.innerHTML = `
+    <tr>
+      <th>Zone</th>
+      <th>Residents: underserved (%)</th>
+      <th>Users: underserved (%)</th>
+      <th>Residents: low-income (%)</th>
+      <th>Users: low-income (%)</th>
+    </tr>
+  `;
+
+  const zones = ["Within 1 mile","1–5 miles","5+ miles"];
+
+  zones.forEach(z=>{
+    table.innerHTML += `
+      <tr>
+        <td>${z}</td>
+        <td>${rand(10,70)}%</td>
+        <td>${rand(10,70)}%</td>
+        <td>${rand(10,70)}%</td>
+        <td>${rand(10,70)}%</td>
+      </tr>
+    `;
+  });
+}
+
+/* --------------------------------------------
+   5. BENEFITS & BURDENS
+--------------------------------------------- */
+function updateBenefits() {
+  const m = document.getElementById("modeSelect").value;
+  const div = document.getElementById("benefitsDiv");
+
+  const benefits = [
+    "Improves transit access for " + rand(500,5000) + " households",
+    "Reduces serious injury crashes by " + rand(5,30) + "%",
+    "Shorter travel times by " + rand(1,8) + " minutes"
+  ];
+
+  const burdens = [
+    "Increases noise exposure in " + rand(1,5) + " block groups",
+    "Air-quality impacts affecting " + rand(1,4) + " areas"
+  ];
+
+  div.innerHTML = `
+    <p class="benefit">Key Benefits (${m} mode)</p>
+    <ul>${benefits.map(b=>"<li>"+b+"</li>").join("")}</ul>
+
+    <p class="burden">Key Burdens / Risks</p>
+    <ul>${burdens.map(b=>"<li>"+b+"</li>").join("")}</ul>
+  `;
+}
+
+/* --------------------------------------------
+   6. SCENARIO COMPARISON
+--------------------------------------------- */
+function updateScenarioTable() {
+  const s = document.getElementById("scenarioSelect").value;
+  const table = document.getElementById("scenarioTable");
+
+  table.innerHTML = `
+    <tr>
+      <th>Metric</th><th>Baseline</th><th>Project</th><th>Change</th>
+    </tr>
+  `;
+
+  const metrics = ["Auto travel time (min)", "Transit time (min)", "Transit households", "Serious injuries", "Noise households"];
+
+  metrics.forEach(m=>{
+    let base = rand(10,50);
+    let proj = s==="NoBuild"? base + rand(1,5) : base - rand(1,5);
+
+    table.innerHTML += `
+      <tr>
+        <td>${m}</td>
+        <td>${base}</td>
+        <td>${proj}</td>
+        <td>${proj-base}</td>
+      </tr>
+    `;
+  });
+}
+
+/* --------------------------------------------
+   MASTER UPDATE
+--------------------------------------------- */
+function updateAll() {
+  updateMap();
+  updateEquityTable();
+  updateWhoTable();
+  updateBenefits();
+  updateScenarioTable();
+}
+
+/* --------------------------------------------
+   EVENT LISTENERS
+--------------------------------------------- */
+document.getElementById("projectSelect").addEventListener("change", updateAll);
+document.getElementById("scenarioSelect").addEventListener("change", updateAll);
+document.getElementById("focusSelect").addEventListener("change", updateAll);
+document.getElementById("modeSelect").addEventListener("change", updateAll);
+
+/* --------------------------------------------
+   INIT
+--------------------------------------------- */
+updateAll();
+
+</script>
+
+</body>
+</html>
